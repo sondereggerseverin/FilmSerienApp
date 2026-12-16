@@ -1,0 +1,10 @@
+[
+  {"id": 1, "watched_at": "2025-03-01T20:15:00.000Z", "action": "watch", "type": "episode",
+   "episode": {"season": 1, "number": 1, "title": "Folge 1", "ids": {"trakt": 11, "tvdb": 5001, "tmdb": 1011}},
+   "show": {"title": "Testserie", "year": 2017, "ids": {"trakt": 1, "slug": "testserie", "tvdb": 334824, "imdb": "tt5753856", "tmdb": 100}}},
+  {"id": 2, "watched_at": "2025-03-02T20:15:00.000Z", "action": "watch", "type": "episode",
+   "episode": {"season": 1, "number": 2, "title": "Folge 2", "ids": {"trakt": 12, "tmdb": 1012}},
+   "show": {"title": "Testserie", "year": 2017, "ids": {"trakt": 1, "tmdb": 100}}},
+  {"id": 3, "watched_at": "2024-07-10T18:00:00.000Z", "action": "checkin", "type": "movie",
+   "movie": {"title": "Testfilm", "year": 2014, "ids": {"trakt": 2, "slug": "testfilm", "imdb": "tt0816692", "tmdb": 200}}}
+]
