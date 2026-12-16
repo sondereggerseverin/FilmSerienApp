@@ -1,0 +1,11 @@
+{
+  "name": "filmserien-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test supabase/functions/_shared/*.test.ts supabase/tests/*.test.ts"
+  },
+  "devDependencies": {
+    "postgres": "3.4.7"
+  }
+}

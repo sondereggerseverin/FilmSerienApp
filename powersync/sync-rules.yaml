@@ -8,6 +8,7 @@ bucket_definitions:
     data:
       - SELECT * FROM profile WHERE user_id = bucket.user_id
       - SELECT * FROM user_provider WHERE user_id = bucket.user_id
+      - SELECT * FROM push_device WHERE user_id = bucket.user_id
       - SELECT * FROM library_entry WHERE user_id = bucket.user_id
       - SELECT * FROM watch_event WHERE user_id = bucket.user_id
       - SELECT * FROM user_list WHERE user_id = bucket.user_id
