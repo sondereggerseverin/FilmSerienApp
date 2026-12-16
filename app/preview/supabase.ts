@@ -1,7 +1,21 @@
-// Vorschau-Modus: Supabase-Client ohne Server. Angemeldet als fester Test-Nutzer.
+// Vorschau-Modus: Supabase-Client ohne Server. Angemeldet als fester Test-Nutzer; die Datenbank-API
+// verhält sich wie "offline" (Fehler), damit die App lokal arbeitet und die Outbox stehen bleibt.
 const USER_ID = '00000000-0000-4000-8000-000000000001';
-let session: any = { access_token: 'preview', user: { id: USER_ID, email: 'test@example.com' } };
+const mk = (email = 'test@example.com') => ({ access_token: 'preview', user: { id: USER_ID, email } });
+let session: any = mk();
 const subs = new Set<(e: string, s: any) => void>();
+const emit = (e: string) => subs.forEach((cb) => cb(e, session));
+const offline = { data: null, error: { message: 'Vorschau: offline' } };
+
+function query(): any {
+  const q: any = new Proxy(
+    {},
+    {
+      get: (_t, prop) => (prop === 'then' ? (res: (v: unknown) => void) => res(offline) : () => q),
+    },
+  );
+  return q;
+}
 
 export function createClient(_url: string, _key: string, _opts?: unknown) {
   return {
@@ -13,17 +27,17 @@ export function createClient(_url: string, _key: string, _opts?: unknown) {
       },
       signOut: async () => {
         session = null;
-        subs.forEach((cb) => cb('SIGNED_OUT', null));
+        emit('SIGNED_OUT');
         return { error: null };
       },
-      signInWithOtp: async () => ({ error: null }),
-      verifyOtp: async () => {
-        session = { access_token: 'preview', user: { id: USER_ID, email: 'test@example.com' } };
-        subs.forEach((cb) => cb('SIGNED_IN', session));
+      signInWithPassword: async ({ email, password }: { email: string; password: string }) => {
+        if (password.length < 8) return { data: { session: null }, error: { message: 'Invalid login credentials' } };
+        session = mk(email);
+        emit('SIGNED_IN');
         return { data: { session }, error: null };
       },
     },
-    from: () => ({ upsert: async () => ({ error: null }), update: () => ({ eq: async () => ({ error: null }) }), delete: () => ({ eq: async () => ({ error: null }) }) }),
+    from: () => query(),
   };
 }
 export type Session = any;

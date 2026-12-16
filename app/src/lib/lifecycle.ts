@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { refreshLibrary } from '../data/refresh';
 import { ctx, setCurrentUser } from './ctx';
-import { connectSync, db } from './powersync/db';
+import { db } from './db';
+import { startSync, stopSync, syncNow, waitForFirstSync } from './sync';
 import { registerForPush } from './push';
 import { requestRecs, setTmdbLanguage, tmdb } from './tmdb';
 
@@ -49,18 +50,13 @@ export async function maybeRequestRecs(force = false) {
 export async function startSession(userId: string): Promise<{ onboarded: boolean }> {
   setCurrentUser(userId);
   if (started !== userId) {
+    // anderer Nutzer als zuletzt auf diesem Gerät: lokale Daten nicht vermischen
+    const prev = await db.getOptional<{ user_id: string }>('SELECT user_id FROM profile LIMIT 1');
+    if (prev && prev.user_id !== userId) await stopSync({ clear: true });
     started = userId;
-    connectSync().catch((e) => console.warn('Sync-Start fehlgeschlagen', e));
+    void startSync();
   }
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 8000);
-  try {
-    await db.waitForFirstSync(abort.signal);
-  } catch {
-    /* offline: mit lokalem Stand weiter */
-  } finally {
-    clearTimeout(timer);
-  }
+  await waitForFirstSync(8000); // offline: mit lokalem Stand weiter
   const p = await db.getOptional<{ onboarded_at: string | null }>('SELECT onboarded_at FROM profile LIMIT 1');
   const onboarded = !!p?.onboarded_at;
   if (onboarded) {
@@ -73,7 +69,8 @@ export async function startSession(userId: string): Promise<{ onboarded: boolean
 export async function endSession() {
   started = null;
   setCurrentUser(null);
-  await db.disconnectAndClear();
+  await syncNow(); // ausstehende Änderungen noch hochladen
+  await stopSync({ clear: true });
 }
 
 AppState.addEventListener('change', (s) => {

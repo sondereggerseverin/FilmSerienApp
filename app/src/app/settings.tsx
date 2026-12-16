@@ -10,7 +10,7 @@ import { saveProfile, setProviders } from '../data/profile';
 import { ctx } from '../lib/ctx';
 import { useMyProviders, useProfile } from '../lib/hooks';
 import { backgroundRefresh, endSession } from '../lib/lifecycle';
-import { db } from '../lib/powersync/db';
+import { db } from '../lib/db';
 import { registerForPush } from '../lib/push';
 import { supabase } from '../lib/supabase';
 

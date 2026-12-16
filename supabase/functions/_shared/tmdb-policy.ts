@@ -65,9 +65,12 @@ export function sanitizeParams(params: URLSearchParams): URLSearchParams {
   return new URLSearchParams(entries);
 }
 
+/** Bei Änderungen an der Aufbereitung (z. B. Sprach-Fallback) erhöhen: alte Einträge werden dann nicht mehr gelesen. */
+export const CACHE_VERSION = 'v2';
+
 export function cacheKey(path: string, params: URLSearchParams, lang: string | null): string {
   const qs = params.toString();
-  return `${lang ?? '-'}|${path}${qs ? `?${qs}` : ''}`;
+  return `${CACHE_VERSION}|${lang ?? '-'}|${path}${qs ? `?${qs}` : ''}`;
 }
 
 /** Felder, die TMDB bei fehlender Übersetzung leer liefert. */
@@ -79,9 +82,29 @@ function isEmpty(v: unknown): boolean {
   return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 }
 
+/**
+ * Regionale Varianten (de-CH, de-AT) haben auf TMDB nur wenige eigene Übersetzungen. Fehlt eine, liefert
+ * TMDB den Originaltitel (z. B. japanisch) statt des deutschen. Daran erkennbar: Titel = Originaltitel,
+ * obwohl die Originalsprache nicht Deutsch ist.
+ */
+export function isRegionalVariant(lang: string): boolean {
+  return /^de-(CH|AT|LI)$/.test(lang);
+}
+
+function untranslatedTitle(body: Json): boolean {
+  const pairs = [['title', 'original_title'], ['name', 'original_name']] as const;
+  return pairs.some(([f, o]) => typeof body[f] === 'string' && body[f] === body[o] && body.original_language !== 'de');
+}
+
+/** Sprache für Listen (Suche, Discover, Trends): regionale Varianten wie de-CH → de-DE, damit Titel deutsch sind. */
+export function listLanguage(lang: string): string {
+  return isRegionalVariant(lang) ? 'de-DE' : lang;
+}
+
 /** True, wenn das Objekt (oder eine seiner Episoden) noch leere Textfelder hat. */
-export function needsFallback(body: Json): boolean {
+export function needsFallback(body: Json, checkTitle = false): boolean {
   if (TEXT_FIELDS.some((f) => f in body && isEmpty(body[f]))) return true;
+  if (checkTitle && untranslatedTitle(body)) return true;
   const episodes = body.episodes;
   if (Array.isArray(episodes)) {
     return episodes.some((e: Json) => isEmpty(e.overview) || isEmpty(e.name));
@@ -93,10 +116,15 @@ export function needsFallback(body: Json): boolean {
  * Füllt leere Textfelder von `primary` aus `fallback` (feldweise, auch in Episoden-Listen).
  * Leere Poster bleiben leer; Bild-Sprachen regelt `include_image_language`.
  */
-export function mergeLocalized(primary: Json, fallback: Json): Json {
+export function mergeLocalized(primary: Json, fallback: Json, replaceUntranslatedTitle = false): Json {
   const out: Json = { ...primary };
   for (const f of TEXT_FIELDS) {
     if (f in out && isEmpty(out[f]) && !isEmpty(fallback[f])) out[f] = fallback[f];
+  }
+  if (replaceUntranslatedTitle && untranslatedTitle(primary)) {
+    for (const [f, o] of [['title', 'original_title'], ['name', 'original_name']] as const) {
+      if (typeof fallback[f] === 'string' && !isEmpty(fallback[f]) && fallback[f] !== fallback[o]) out[f] = fallback[f];
+    }
   }
   if (Array.isArray(primary.episodes) && Array.isArray(fallback.episodes)) {
     const byId = new Map<unknown, Json>((fallback.episodes as Json[]).map((e) => [e.id, e]));

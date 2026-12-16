@@ -133,3 +133,17 @@ test('Feedback ist idempotent', async () => {
   await giveFeedback(ctx, 'movie:5', 'hide');
   assert.equal((await ctx.db.getAll('SELECT id FROM feedback')).length, 1);
 });
+
+test('Entfernen und erneut Hinzufügen nutzt dieselbe Zeile (kein Unique-Konflikt auf dem Server)', async () => {
+  const ctx = testCtx();
+  await seedShow(ctx);
+  await markEpisodeWatched(ctx, SHOW, eps[0]);
+  await setRating(ctx, SHOW, 8);
+  await removeFromLibrary(ctx, SHOW);
+  assert.equal(await status(ctx), undefined);
+  await addToWatchlist(ctx, SHOW);
+  const rows = await ctx.db.getAll<any>('SELECT id, status, rating, deleted_at FROM library_entry');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, `${ctx.userId}:${SHOW}`);
+  assert.deepEqual([rows[0].status, rows[0].rating, rows[0].deleted_at], ['watchlist', null, null]);
+});

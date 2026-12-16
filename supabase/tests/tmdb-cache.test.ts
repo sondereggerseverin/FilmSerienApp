@@ -26,7 +26,7 @@ test('MISS, dann HIT; Token wird gesendet, api_key nie weitergereicht', async ()
   assert.equal(a.cache, 'MISS');
   assert.equal(b.cache, 'HIT');
   assert.equal(b.body.results[0].name, 'dark');
-  assert.equal(b.body.lang, 'de-CH');
+  assert.equal(b.body.lang, 'de-DE'); // Listen: de-CH → de-DE (sonst Originaltitel statt deutscher Titel)
   assert.equal(f.calls.length, 1);
   assert.ok(!f.calls[0].includes('api_key'));
   assert.equal(auth, 'Bearer h.p.sig');

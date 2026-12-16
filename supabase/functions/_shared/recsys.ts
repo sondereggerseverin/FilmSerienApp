@@ -21,6 +21,8 @@ export interface TitleSignals {
   /** ISO-Zeit des letzten datierten Events, null wenn nur undatierte Events existieren */
   lastEventAt: string | null;
   hasUndatedOnly: boolean;
+  /** Steht auf der Merkliste (noch nicht gesehen): schwaches, aber aktuelles Interesse */
+  watchlist?: boolean;
 }
 
 const FEEDBACK_WEIGHT = { thumbs_up: 0.7, thumbs_down: -1.0, not_interested: -0.6, hide: 0 } as const;
@@ -44,6 +46,7 @@ export function signalWeight(s: TitleSignals, stats: { mean: number; std: number
   if (s.completed) implicit += 0.5;
   implicit += 0.3 * Math.min(s.rewatches, 3);
   if (s.binge) implicit += 0.3;
+  if (s.watchlist) implicit += 0.4;
   if (s.dropped) implicit -= 1.2 * (1 - Math.min(Math.max(s.progress, 0), 1));
   let decay = 0.5;
   if (s.lastEventAt) {
@@ -141,6 +144,8 @@ export interface Seed {
   mediaId: string;
   title: string;
   weight: number;
+  /** nur gemerkt, nicht gesehen: Begründung darf nicht "gefallen" behaupten */
+  watchlist?: boolean;
 }
 
 export interface ScoreParts {
@@ -280,17 +285,19 @@ export function explain(
   }
   const graphReason = (): Reason | null => {
     if (!topSeeds.length) return null;
-    const names = topSeeds.slice(0, 2).map((s) => s.title);
-    return { ...base, kind: 'graph', seeds: topSeeds.slice(0, 2).map((s) => s.mediaId), text: `Weil dir ${names.join(' und ')} gefallen ${names.length > 1 ? 'haben' : 'hat'}` };
+    const top = topSeeds.slice(0, 2);
+    const names = top.map((s) => s.title);
+    const text = top.every((s) => s.watchlist)
+      ? `Passt zu ${names.join(' und ')} auf deiner Merkliste`
+      : `Weil dir ${names.join(' und ')} gefallen ${names.length > 1 ? 'haben' : 'hat'}`;
+    return { ...base, kind: 'graph', seeds: top.map((s) => s.mediaId), text };
   };
   const contentReason = (): Reason | null => {
     if (parts.content <= 0) return null;
-    const top = [...featureVector(c.features).keys()]
+    const ranked = [...featureVector(c.features).keys()]
       .filter((f) => (profile.get(f) ?? 0) > 0 && c.featureNames?.[f])
-      .sort((a, b) => (profile.get(b) ?? 0) - (profile.get(a) ?? 0))
-      .slice(0, 2)
-      .map((f) => c.featureNames![f]);
-    return top.length ? { ...base, kind: 'content', text: `Du magst ${top.join(' und ')}` } : null;
+      .sort((a, b) => (profile.get(b) ?? 0) - (profile.get(a) ?? 0));
+    return contentText(ranked.map((f) => [f, c.featureNames![f]] as [string, string]), base);
   };
   // Der stärkere Summand erklärt; fehlt dafür ein benennbarer Grund, der andere.
   const order = WEIGHTS.graph * parts.graph >= WEIGHTS.content * parts.content ? [graphReason, contentReason] : [contentReason, graphReason];
@@ -299,6 +306,23 @@ export function explain(
     if (r) return r;
   }
   return { ...base, kind: 'popular', text: `Beliebt und gut bewertet (${c.voteAvg.toFixed(1)})` };
+}
+
+/**
+ * Lesbarer Inhaltsgrund. Personen und Genres sind übersetzt, TMDB-Schlagwörter nur englisch:
+ * deshalb höchstens ein Schlagwort, und zwar als "Thema".
+ */
+export function contentText(ranked: [string, string][], base: Pick<Reason, 'availability' | 'match'>): Reason | null {
+  const person = ranked.find(([f]) => f.startsWith('p:'));
+  const genres = ranked.filter(([f]) => f.startsWith('g:')).slice(0, 2).map(([, n]) => n);
+  const keyword = ranked.find(([f]) => f.startsWith('k:'));
+  let text: string | null = null;
+  if (person && genres.length) text = `Mit ${person[1]}, dazu ${genres[0]}`;
+  else if (person) text = `Mit ${person[1]}`;
+  else if (genres.length && keyword) text = `${genres[0]} zum Thema „${keyword[1]}“`;
+  else if (genres.length) text = `Du magst ${genres.join(' und ')}`;
+  else if (keyword) text = `Zum Thema „${keyword[1]}“`;
+  return text ? { ...base, kind: 'content', text } : null;
 }
 
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));

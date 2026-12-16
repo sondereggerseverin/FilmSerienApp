@@ -1,7 +1,6 @@
 import type { TmdbFetch } from '../data/media';
-import { supabase } from './supabase';
+import { SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from './supabase';
 
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 export const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 
 export const img = (path: string | null | undefined, size: 'w92' | 'w154' | 'w185' | 'w342' | 'w500' | 'w780' | 'original' = 'w342') =>
@@ -19,7 +18,7 @@ export const tmdb: TmdbFetch = async <T,>(path: string, params: Record<string, s
   if (!token) throw new Error('Nicht angemeldet');
   const qs = new URLSearchParams({ path, lang, ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) });
   const res = await fetch(`${SUPABASE_URL}/functions/v1/tmdb?${qs}`, {
-    headers: { Authorization: `Bearer ${token}`, apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '' },
+    headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY },
   });
   if (!res.ok) throw new Error(res.status === 404 ? 'Nicht gefunden' : `TMDB-Proxy ${res.status}`);
   return (await res.json()) as T;
@@ -32,6 +31,6 @@ export async function requestRecs(): Promise<void> {
   if (!token) return;
   await fetch(`${SUPABASE_URL}/functions/v1/recs`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '' },
+    headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY },
   });
 }

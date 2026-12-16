@@ -3,7 +3,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { Platform } from 'react-native';
-import { db } from './powersync/db';
+import { db } from './db';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
@@ -31,7 +31,7 @@ export async function registerForPush(userId: string): Promise<boolean> {
       await Notifications.setNotificationChannelAsync('default', { name: 'Neue Folgen', importance: Notifications.AndroidImportance.DEFAULT });
     }
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-    // PowerSync-Tabellen sind Views: kein UPSERT, deshalb erst prüfen
+    // Erst prüfen, dann einfügen oder ändern
     const exists = await db.getOptional('SELECT id FROM push_device WHERE id = ?', [token]);
     if (!exists) {
       await db.execute('INSERT INTO push_device (id, user_id, token, platform, updated_at) VALUES (?, ?, ?, ?, ?)', [

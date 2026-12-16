@@ -37,7 +37,7 @@ export async function runEpisodeJob(deps: JobDeps) {
   for (const { media_id } of shows) {
     let d: Json;
     try {
-      d = await tmdb.raw(`/tv/${media_id.slice(3)}`, new URLSearchParams(), 'de-CH');
+      d = await tmdb.raw(`/tv/${media_id.slice(3)}`, new URLSearchParams(), 'de-DE');
     } catch (e) {
       console.warn('Serie nicht abrufbar', media_id, (e as Error).message);
       continue;

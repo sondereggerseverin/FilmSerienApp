@@ -1,5 +1,5 @@
-// Einzige Quelle für das lokale Tabellenschema. Daraus entstehen das PowerSync-Schema (App)
-// und die SQLite-Tabellen der Tests. Jede Tabelle hat zusätzlich eine TEXT-Spalte "id".
+// Einzige Quelle für das lokale Tabellenschema (App: expo-sqlite, Tests: better-sqlite3).
+// Jede Tabelle hat zusätzlich eine TEXT-Spalte "id".
 
 export type ColumnType = 'text' | 'integer' | 'real';
 
@@ -91,15 +91,23 @@ export const TABLES: Record<string, TableDef> = {
   },
 };
 
-/** CREATE-TABLE-Anweisungen für eine normale SQLite (Tests). */
+/** CREATE-TABLE-Anweisungen (idempotent) für die lokale SQLite in App und Tests. */
 export function sqliteDdl(): string[] {
   const out: string[] = [];
   for (const [name, def] of Object.entries(TABLES)) {
     const cols = Object.entries(def.columns).map(([c, t]) => `${c} ${t.toUpperCase()}`);
-    out.push(`CREATE TABLE ${name} (id TEXT PRIMARY KEY NOT NULL, ${cols.join(', ')})`);
+    out.push(`CREATE TABLE IF NOT EXISTS ${name} (id TEXT PRIMARY KEY NOT NULL, ${cols.join(', ')})`);
     for (const [idx, idxCols] of Object.entries(def.indexes ?? {})) {
-      out.push(`CREATE INDEX ${name}_${idx} ON ${name} (${idxCols.join(', ')})`);
+      out.push(`CREATE INDEX IF NOT EXISTS ${name}_${idx} ON ${name} (${idxCols.join(', ')})`);
     }
   }
   return out;
+}
+
+/** Fehlende Spalten nach einem App-Update ergänzen (SQLite kann nur ADD COLUMN). */
+export function missingColumns(table: string, existing: string[]): string[] {
+  const have = new Set(existing);
+  return Object.entries(TABLES[table].columns)
+    .filter(([c]) => !have.has(c))
+    .map(([c, t]) => `ALTER TABLE ${table} ADD COLUMN ${c} ${t.toUpperCase()}`);
 }

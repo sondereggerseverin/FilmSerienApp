@@ -1,4 +1,3 @@
-import { PowerSyncContext } from '@powersync/react-native';
 import type { Session } from '@supabase/supabase-js';
 import { Stack, router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -6,7 +5,6 @@ import { ActivityIndicator, View } from 'react-native';
 import { SignIn } from '../components/SignIn';
 import { useTheme } from '../components/ui';
 import { startSession } from '../lib/lifecycle';
-import { db } from '../lib/powersync/db';
 import { supabase } from '../lib/supabase';
 
 export default function RootLayout() {
@@ -46,7 +44,6 @@ export default function RootLayout() {
   if (!session) return <SignIn />;
 
   return (
-    <PowerSyncContext.Provider value={db}>
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: t.bg },
@@ -64,6 +61,5 @@ export default function RootLayout() {
         <Stack.Screen name="import" options={{ title: 'Import' }} />
         <Stack.Screen name="about" options={{ title: 'Über die App' }} />
       </Stack>
-    </PowerSyncContext.Provider>
   );
 }

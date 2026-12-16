@@ -1,4 +1,4 @@
-// Standard-Metro-Konfiguration von Expo. Mit PREVIEW=1 (nur Web) werden PowerSync und Supabase
+// Standard-Metro-Konfiguration von Expo. Mit PREVIEW=1 (nur Web) werden expo-sqlite und Supabase
 // durch lokale Attrappen ersetzt, damit die Oberfläche ohne Backend im Browser getestet werden kann.
 const { getDefaultConfig } = require('expo/metro-config');
 const path = require('path');
@@ -7,7 +7,7 @@ const config = getDefaultConfig(__dirname);
 
 if (process.env.PREVIEW === '1') {
   const shims = {
-    '@powersync/react-native': path.resolve(__dirname, 'preview/powersync.tsx'),
+    'expo-sqlite': path.resolve(__dirname, 'preview/expo-sqlite.ts'),
     '@supabase/supabase-js': path.resolve(__dirname, 'preview/supabase.ts'),
   };
   const upstream = config.resolver.resolveRequest;

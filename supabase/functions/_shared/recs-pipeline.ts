@@ -105,6 +105,7 @@ export async function loadSignals(sql: Sql, userId: string): Promise<{ signals: 
       progress: e?.status === 'dropped' ? Math.min(1, (a?.n_episodes ?? 0) / 10) : 1,
       lastEventAt: a?.last_at ? new Date(a.last_at).toISOString() : null,
       hasUndatedOnly: !!a && !a.any_dated,
+      watchlist: e?.status === 'watchlist',
     };
   });
   return { signals, entries };
@@ -177,7 +178,7 @@ export async function generateRecs(deps: RecsDeps, userId: string) {
   const seeds: Seed[] = strong
     .filter(({ w, s }) => w > 0 && titleInfo.has(s.mediaId))
     .slice(0, 30)
-    .map(({ s, w }) => ({ mediaId: s.mediaId, title: titleInfo.get(s.mediaId)!.title, weight: w }));
+    .map(({ s, w }) => ({ mediaId: s.mediaId, title: titleInfo.get(s.mediaId)!.title, weight: w, watchlist: s.watchlist }));
 
   // Kandidaten sammeln
   const pool = new Map<string, Candidate>();
@@ -196,7 +197,20 @@ export async function generateRecs(deps: RecsDeps, userId: string) {
   const providerParam = myProviders.size ? { with_watch_providers: [...myProviders].join('|'), watch_region: region, with_watch_monetization_types: 'flatrate' } : {};
   for (const kind of ['movie', 'tv'] as const) {
     try {
-      const { body } = await tmdb.get(`/discover/${kind}`, { sort_by: 'popularity.desc', 'vote_count.gte': 50, ...(topGenres.length ? { with_genres: topGenres.join('|') } : {}), ...providerParam }, lang);
+      // Talk, News, Reality, Soap (und Kinder, solange das Profil sie nicht mag) sind als Dauerbrenner
+      // zwar populär, aber selten eine gute Empfehlung.
+      const skip = kind === 'tv' ? ['10763', '10764', '10766', '10767', '10762'].filter((g) => !topGenres.includes(g)) : [];
+      const { body } = await tmdb.get(
+        `/discover/${kind}`,
+        {
+          sort_by: 'popularity.desc',
+          'vote_count.gte': kind === 'tv' ? 100 : 50,
+          ...(topGenres.length ? { with_genres: topGenres.join('|') } : {}),
+          ...(skip.length ? { without_genres: skip.join('|') } : {}),
+          ...providerParam,
+        },
+        lang,
+      );
       addCandidates(pool, kind, body.results ?? []);
     } catch {
       /* optional */
@@ -204,7 +218,9 @@ export async function generateRecs(deps: RecsDeps, userId: string) {
   }
   try {
     const { body } = await tmdb.get('/trending/all/week', {}, lang);
-    addCandidates(pool, 'movie', (body.results ?? []).slice(0, 10));
+    const noise = new Set([10763, 10764, 10766, 10767]);
+    const trending = (body.results ?? []).filter((r: Json) => !((r.genre_ids ?? []) as number[]).some((g) => noise.has(g)));
+    addCandidates(pool, 'movie', trending.slice(0, 10));
   } catch {
     /* optional */
   }

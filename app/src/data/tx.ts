@@ -1,4 +1,4 @@
-// Minimale Datenbank-Schnittstelle, die sowohl PowerSync (App) als auch better-sqlite3 (Tests) erfüllen.
+// Minimale Datenbank-Schnittstelle, die sowohl expo-sqlite (App) als auch better-sqlite3 (Tests) erfüllen.
 
 export interface Tx {
   execute(sql: string, params?: unknown[]): Promise<unknown>;

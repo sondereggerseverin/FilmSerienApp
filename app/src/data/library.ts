@@ -1,5 +1,5 @@
 // Schreibende Bibliotheks-Aktionen. Alles läuft lokal in einer Transaktion (Optimistic UI);
-// PowerSync lädt die Änderungen hoch, sobald Netz da ist.
+// Die Synchronisierung lädt die Änderungen hoch, sobald Netz da ist.
 
 import {
   currentRun,
@@ -41,14 +41,31 @@ async function getEntry(tx: Tx, mediaId: string) {
   );
 }
 
-/** Legt einen Bibliothekseintrag an, falls er fehlt. Gibt true zurück, wenn neu angelegt. */
+/**
+ * ID eines Bibliothekseintrags: deterministisch pro Nutzer und Titel. So ergeben zwei Geräte,
+ * die offline denselben Titel hinzufügen, dieselbe Zeile statt eines Konflikts (unique user+media).
+ */
+export const entryId = (userId: string, mediaId: string) => `${userId}:${mediaId}`;
+
+/** Legt einen Bibliothekseintrag an, falls er fehlt (oder belebt einen gelöschten neu). Gibt true zurück, wenn neu. */
 export async function ensureEntry(ctx: Ctx, tx: Tx, mediaId: string, status: LibStatus = 'watchlist'): Promise<boolean> {
   if (await getEntry(tx, mediaId)) return false;
   const now = ctx.now().toISOString();
+  const id = entryId(ctx.userId, mediaId);
+  const tomb = await tx.getOptional<{ id: string }>('SELECT id FROM library_entry WHERE id = ? OR (media_id = ? AND deleted_at IS NOT NULL) LIMIT 1', [id, mediaId]);
+  if (tomb) {
+    // Früher entfernt: frisch beginnen (alte Sichtungen bleiben gelöscht)
+    await tx.execute(
+      `UPDATE library_entry SET deleted_at = NULL, status = ?, status_manual = 0, rating = NULL, is_favorite = 0, notes = NULL,
+         rewatch_count = 0, up_next_boost = NULL, last_watched_at = NULL, added_at = ?, updated_at = ? WHERE id = ?`,
+      [status, now, now, tomb.id],
+    );
+    return true;
+  }
   await tx.execute(
     `INSERT INTO library_entry (id, user_id, media_id, status, status_manual, is_favorite, rewatch_count, added_at, updated_at)
      VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?)`,
-    [ctx.uuid(), ctx.userId, mediaId, status, now, now],
+    [id, ctx.userId, mediaId, status, now, now],
   );
   return true;
 }
@@ -241,7 +258,7 @@ export function giveFeedback(ctx: Ctx, mediaId: string, kind: FeedbackKind) {
     const exists = await tx.getOptional('SELECT id FROM feedback WHERE media_id = ? AND kind = ?', [mediaId, kind]);
     if (!exists) {
       await tx.execute('INSERT INTO feedback (id, user_id, media_id, kind, created_at) VALUES (?, ?, ?, ?, ?)', [
-        ctx.uuid(), ctx.userId, mediaId, kind, ctx.now().toISOString(),
+        `${ctx.userId}:${mediaId}:${kind}`, ctx.userId, mediaId, kind, ctx.now().toISOString(),
       ]);
     }
   });

@@ -1,4 +1,4 @@
-import { useQuery } from '@powersync/react-native';
+import { useQuery } from './db';
 
 export interface ProfileRow {
   id: string;

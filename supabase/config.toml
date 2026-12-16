@@ -1,2 +1,6 @@
 # Keine Abweichungen von den Supabase-Standards: tmdb und recs behalten verify_jwt = true.
 # Jobs laufen über recs?job=… mit anon-Key (für verify_jwt) plus x-cron-secret (siehe cron.sql).
+
+# signup wird vor der Anmeldung aufgerufen (nur mit dem öffentlichen Schlüssel) und prüft selbst.
+[functions.signup]
+verify_jwt = false

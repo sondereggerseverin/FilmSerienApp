@@ -118,3 +118,22 @@ test('Match-Kalibrierung trifft 90 % im Mittel', () => {
   assert.ok(Math.abs(avg - 90) <= 1, `avg=${avg}`);
   assert.equal(fitMatch([0.5]), null);
 });
+
+test('Inhaltsgrund: Person und Genre bevorzugt, höchstens ein (englisches) Schlagwort als Thema', async () => {
+  const { contentText } = await import('./recsys.ts');
+  const base = { availability: null, match: null };
+  assert.equal(contentText([['k:1', 'time travel'], ['k:2', 'time machine'], ['g:878', 'Science Fiction']], base)?.text, 'Science Fiction zum Thema „time travel“');
+  assert.equal(contentText([['p:5', 'Louis Hofmann'], ['g:18', 'Drama']], base)?.text, 'Mit Louis Hofmann, dazu Drama');
+  assert.equal(contentText([['g:80', 'Krimi'], ['g:18', 'Drama']], base)?.text, 'Du magst Krimi und Drama');
+  assert.equal(contentText([], base), null);
+});
+
+test('Merkliste: schwaches positives Signal, Begründung behauptet kein "gefallen"', () => {
+  const st = { mean: 6, std: 2 };
+  assert.ok(signalWeight(sig({ watchlist: true, lastEventAt: null }), st, NOW) > 0);
+  const seeds = [{ mediaId: 'tv:1', title: 'Dark', weight: 0.4, watchlist: true }];
+  const candidates: Candidate[] = [cand('tv:10', [9648], { viaSeeds: [{ mediaId: 'tv:1', rank: 0 }] })];
+  const profile = tasteProfile([{ weight: 0.4, vector: featureVector(cand('tv:1', [80]).features) }]);
+  const items = buildRails({ candidates, profile, seeds, excluded: new Set(['tv:1']), nSignals: 1, now: NOW });
+  assert.equal(items.find((i) => i.rail === 'for_you')?.reason.text, 'Passt zu Dark auf deiner Merkliste');
+});

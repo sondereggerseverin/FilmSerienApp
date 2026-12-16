@@ -1,7 +1,7 @@
 // Gecachter TMDB-Zugriff für alle Edge Functions (Proxy, Empfehlungen, Jobs).
 // Abhängigkeiten werden injiziert, damit die Logik in Node gegen eine lokale Postgres testbar ist.
 
-import { cacheKey, languageChain, matchRoute, mergeLocalized, needsFallback, sanitizeParams, TTL_SECONDS } from './tmdb-policy.ts';
+import { cacheKey, isRegionalVariant, languageChain, listLanguage, matchRoute, mergeLocalized, needsFallback, sanitizeParams, TTL_SECONDS } from './tmdb-policy.ts';
 
 export type Json = Record<string, any>;
 
@@ -80,12 +80,15 @@ export function createTmdb(deps: TmdbDeps) {
   }
 
   async function localized(path: string, params: URLSearchParams, lang: string, isLocalized: boolean) {
-    if (!isLocalized) return raw(path, params, lang);
+    if (!isLocalized) return raw(path, params, listLanguage(lang));
     const [first, ...rest] = languageChain(lang);
     let body = await raw(path, params, first);
+    // Nur beim Schritt von der regionalen Variante (de-CH) zu de-DE wird auch ein unübersetzter Titel ersetzt.
+    let checkTitle = isRegionalVariant(first);
     for (const next of rest) {
-      if (!needsFallback(body)) break;
-      body = mergeLocalized(body, await raw(path, params, next));
+      if (!needsFallback(body, checkTitle)) break;
+      body = mergeLocalized(body, await raw(path, params, next), checkTitle);
+      checkTitle = false;
     }
     return body;
   }
@@ -102,7 +105,7 @@ export function createTmdb(deps: TmdbDeps) {
     if (route.localized) params.set('include_image_language', `${lang.slice(0, 2)},null,en`);
     // Trailer: TMDB filtert Videos sonst streng nach Sprache (für de-CH oft leer)
     if (/append_to_response=[^&]*videos/.test(params.toString()) || path.endsWith('/videos')) params.set('include_video_language', `${lang.slice(0, 2)},en,null`);
-    const key = cacheKey(path, params, lang);
+    const key = cacheKey(path, params, route.localized ? lang : listLanguage(lang)); // Listen teilen sich den Cache über Regionen
     const ttl = TTL_SECONDS[route.ttl];
 
     const refresh = async () => {

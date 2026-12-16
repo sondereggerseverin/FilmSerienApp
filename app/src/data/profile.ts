@@ -18,7 +18,7 @@ const DEFAULTS = { region: 'CH', ui_lang: 'de-CH', rating_scale: 'stars5', spoil
 
 const toDb = (v: unknown) => (typeof v === 'boolean' ? (v ? 1 : 0) : v);
 
-/** Legt das Profil an oder ändert einzelne Felder. PowerSync-Tabellen kennen kein UPSERT, daher erst prüfen. */
+/** Legt das Profil an oder ändert einzelne Felder. Erst prüfen, dann einfügen oder ändern (Änderungen landen so sauber in der Sync-Queue). */
 export async function saveProfile(ctx: Ctx, patch: ProfilePatch) {
   const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
   if (patch.region !== undefined && !/^[A-Z]{2}$/.test(patch.region)) throw new Error(`Ungültige Region: ${patch.region}`);
@@ -56,7 +56,7 @@ export async function setProviders(ctx: Ctx, region: string, providerIds: Iterab
     for (const p of want) {
       if (haveIds.has(p)) continue;
       await tx.execute('INSERT INTO user_provider (id, user_id, region, provider_id, created_at) VALUES (?, ?, ?, ?, ?)', [
-        ctx.uuid(), ctx.userId, region, p, now,
+        `${ctx.userId}:${region}:${p}`, ctx.userId, region, p, now,
       ]);
     }
   });
