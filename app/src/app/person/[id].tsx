@@ -17,6 +17,7 @@ interface Credit {
   first_air_date?: string;
   vote_count?: number;
   episode_count?: number;
+  genre_ids?: number[];
 }
 
 interface Person {
@@ -53,6 +54,8 @@ export default function PersonScreen() {
     // gleiche Titel (mehrere Rollen/Jobs) zusammenfassen, neueste zuerst
     const by = new Map<string, Credit & { roles: string[] }>();
     for (const c of src) {
+      // Talkshows, Nachrichten und Auftritte "als sich selbst" gehören nicht zur Filmografie
+      if (/^(self|himself|herself|themselves)\b/i.test(c.character ?? '') || c.genre_ids?.some((g) => g === 10767 || g === 10763)) continue;
       const key = `${c.media_type}:${c.id}`;
       const role = c.character || c.job || '';
       const prev = by.get(key);

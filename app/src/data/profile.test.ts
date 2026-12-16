@@ -55,3 +55,11 @@ test('Anbieter aus Film- und Serienliste werden zusammengeführt und gruppiert',
   const groups = await loadProviderGroups(fetch, 'CH');
   assert.deepEqual(groups.map((g) => [g.name, g.ids]), [['Netflix', [8, 1796]], ['Disney Plus', [337]]]);
 });
+
+test('Echte TMDB-Varianten (Stand 12/2026, Region CH) werden zu einem Dienst zusammengefasst', async () => {
+  const { groupName } = await import('./providers.ts');
+  assert.equal(groupName('Netflix Kids'), 'Netflix');
+  assert.equal(groupName('Netflix Standard with Ads'), 'Netflix');
+  assert.equal(groupName('Amazon Prime Video with Ads'), 'Amazon Prime Video');
+  assert.equal(groupName('Play Suisse'), 'Play Suisse');
+});

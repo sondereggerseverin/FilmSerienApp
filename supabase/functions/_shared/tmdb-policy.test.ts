@@ -37,3 +37,10 @@ test('leere deutsche Texte werden feldweise aus dem Fallback gefüllt', () => {
   assert.deepEqual(merged.episodes, [{ id: 10, name: 'Folge 1', overview: 'Ep text' }]);
   assert.equal(needsFallback(merged), false);
 });
+
+test('Personen-Details sind lokalisiert (Biografie mit Fallback), Filmografie nicht; Video-Sprache erlaubt', () => {
+  assert.equal(matchRoute('/person/1190668')?.localized, true);
+  assert.equal(matchRoute('/person/1190668/combined_credits')?.localized, false);
+  assert.equal(sanitizeParams(new URLSearchParams({ include_video_language: 'de,en,null' })).get('include_video_language'), 'de,en,null');
+  assert.equal(needsFallback({ name: 'X', biography: '' }), true);
+});

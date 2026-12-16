@@ -7,7 +7,8 @@
 -- PowerSync verlangt pro synchronisierter Tabelle eine Text-Spalte "id" als Primärschlüssel.
 -- IDs werden auf dem Gerät als UUID erzeugt, damit Offline-Writes idempotent sind.
 
-create extension if not exists pg_trgm;
+create schema if not exists extensions;
+create extension if not exists pg_trgm with schema extensions;
 
 ------------------------------------------------------------------------------
 -- Enums
@@ -144,7 +145,7 @@ alter table public.rec_candidate enable row level security;
 create policy own_rows_read on public.rec_candidate for select using (user_id = (select auth.uid()));
 
 -- updated_at serverseitig pflegen (Last-Writer-Wins pro Zeile)
-create function public.touch_updated_at() returns trigger language plpgsql as $$
+create function public.touch_updated_at() returns trigger language plpgsql set search_path = '' as $$
 begin new.updated_at := now(); return new; end $$;
 create trigger touch before update on public.profile for each row execute function public.touch_updated_at();
 create trigger touch before update on public.library_entry for each row execute function public.touch_updated_at();
@@ -206,7 +207,7 @@ create table cache.media_i18n (
   backdrop_path text,
   primary key (media_id, lang)
 );
-create index media_i18n_title_trgm on cache.media_i18n using gin (title gin_trgm_ops);  -- Import-Matching
+create index media_i18n_title_trgm on cache.media_i18n using gin (title extensions.gin_trgm_ops);  -- Import-Matching
 
 create table cache.episode (
   episode_id  int primary key,

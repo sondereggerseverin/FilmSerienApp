@@ -13,7 +13,8 @@ export interface Sql {
 
 export interface TmdbDeps {
   sql: Sql;
-  token: string;
+  /** v4-Lesetoken (JWT, als Bearer) oder v3-API-Key (als api_key-Parameter); auch lazy (z. B. aus Vault) */
+  token: string | (() => Promise<string>);
   fetchImpl?: typeof fetch;
   /** Requests pro Sekunde (Token-Bucket) */
   rate?: number;
@@ -52,13 +53,20 @@ export function createTmdb(deps: TmdbDeps) {
     }
   }
 
+  let credential: Promise<string> | null = null;
+  const getCredential = () => (credential ??= typeof deps.token === 'string' ? Promise.resolve(deps.token) : deps.token());
+
   async function raw(path: string, params: URLSearchParams, lang: string | null): Promise<Json> {
     const qs = new URLSearchParams(params);
     if (lang) qs.set('language', lang);
+    const cred = await getCredential();
+    if (!cred) throw new HttpError(500, 'TMDB-Zugang fehlt');
+    const isJwt = cred.split('.').length === 3;
+    if (!isJwt) qs.set('api_key', cred);
     for (let attempt = 0; attempt < 4; attempt++) {
       await takeToken();
       const res = await fetchImpl(`${BASE}${path}?${qs}`, {
-        headers: { Authorization: `Bearer ${deps.token}`, Accept: 'application/json' },
+        headers: isJwt ? { Authorization: `Bearer ${cred}`, Accept: 'application/json' } : { Accept: 'application/json' },
       });
       if (res.status === 429) {
         const wait = Number(res.headers.get('retry-after') ?? '1') * 1000;
@@ -92,6 +100,8 @@ export function createTmdb(deps: TmdbDeps) {
     const input = query instanceof URLSearchParams ? query : new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
     const params = sanitizeParams(input);
     if (route.localized) params.set('include_image_language', `${lang.slice(0, 2)},null,en`);
+    // Trailer: TMDB filtert Videos sonst streng nach Sprache (für de-CH oft leer)
+    if (/append_to_response=[^&]*videos/.test(params.toString()) || path.endsWith('/videos')) params.set('include_video_language', `${lang.slice(0, 2)},en,null`);
     const key = cacheKey(path, params, lang);
     const ttl = TTL_SECONDS[route.ttl];
 
@@ -120,3 +130,18 @@ export function createTmdb(deps: TmdbDeps) {
 }
 
 export type Tmdb = ReturnType<typeof createTmdb>;
+
+/**
+ * Geheimnis aus der Umgebung (Edge-Function-Secret) oder, falls nicht gesetzt, aus Supabase Vault
+ * (verschlüsselt in der Datenbank). Wird einmal geladen und gemerkt.
+ */
+export function secret(sql: Sql, vaultName: string, env: string | undefined): () => Promise<string> {
+  let cached: Promise<string> | null = null;
+  return () =>
+    (cached ??= env
+      ? Promise.resolve(env)
+      : sql<{ s: string }>`select decrypted_secret as s from vault.decrypted_secrets where name = ${vaultName} limit 1`.then((r) => r[0]?.s ?? ''));
+}
+
+/** TMDB-Zugang: TMDB_READ_TOKEN (v4-Token) oder Vault-Secret "tmdb_api_key" (v3-Key). */
+export const tmdbCredential = (sql: Sql, env: string | undefined) => secret(sql, 'tmdb_api_key', env);

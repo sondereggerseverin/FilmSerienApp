@@ -20,7 +20,7 @@ test('MISS, dann HIT; Token wird gesendet, api_key nie weitergereicht', async ()
     auth = new Headers(init.headers).get('authorization') ?? '';
     return f(url);
   }) as typeof fetch;
-  const tmdb = createTmdb({ sql: db.sql as any, token: 'tok', fetchImpl: wrapped });
+  const tmdb = createTmdb({ sql: db.sql as any, token: 'h.p.sig', fetchImpl: wrapped });
   const a = await tmdb.get('/search/tv', { query: 'dark', api_key: 'x' });
   const b = await tmdb.get('/search/tv', { query: 'dark' });
   assert.equal(a.cache, 'MISS');
@@ -29,7 +29,19 @@ test('MISS, dann HIT; Token wird gesendet, api_key nie weitergereicht', async ()
   assert.equal(b.body.lang, 'de-CH');
   assert.equal(f.calls.length, 1);
   assert.ok(!f.calls[0].includes('api_key'));
-  assert.equal(auth, 'Bearer tok');
+  assert.equal(auth, 'Bearer h.p.sig');
+});
+
+test('v3-API-Key (lazy, z. B. aus Vault) wird als Parameter gesendet, aber nie gecacht oder vom Client übernommen', async () => {
+  const f = fakeFetch({ '/genre/movie/list': (u: URL) => ({ key: u.searchParams.get('api_key') }) });
+  let loads = 0;
+  const tmdb = createTmdb({ sql: db.sql as any, token: async () => (loads++, 'serverkey'), fetchImpl: f });
+  const a = await tmdb.get('/genre/movie/list', { api_key: 'client' });
+  await tmdb.get('/genre/movie/list', {});
+  assert.equal(a.body.key, 'serverkey');
+  assert.equal(loads, 1);
+  const keys = await db.sql`select cache_key from cache.tmdb_response where cache_key like '%genre%'`;
+  assert.ok(keys.every((k: any) => !k.cache_key.includes('api_key')));
 });
 
 test('veraltete Einträge werden sofort geliefert und im Hintergrund erneuert', async () => {

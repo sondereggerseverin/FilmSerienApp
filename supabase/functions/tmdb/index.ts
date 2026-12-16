@@ -5,19 +5,20 @@
 // Supabase prüft das Nutzer-JWT (verify_jwt), bevor diese Funktion läuft.
 
 import postgres from 'npm:postgres@3.4.7';
-import { CORS, json } from '../_shared/http.ts';
-import { createTmdb, HttpError } from '../_shared/tmdb-cache.ts';
+import { CORS, json, userIdFromRequest } from '../_shared/http.ts';
+import { createTmdb, HttpError, secret, tmdbCredential } from '../_shared/tmdb-cache.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
-const token = Deno.env.get('TMDB_READ_TOKEN') ?? '';
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 3 });
-const tmdb = createTmdb({ sql, token, background: (p) => EdgeRuntime.waitUntil(p) });
+const cronSecret = secret(sql, 'cron_secret', Deno.env.get('CRON_SECRET'));
+const tmdb = createTmdb({ sql, token: tmdbCredential(sql, Deno.env.get('TMDB_READ_TOKEN')), background: (p) => EdgeRuntime.waitUntil(p) });
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'GET') return json({ error: 'method not allowed' }, 405);
-  if (!token) return json({ error: 'TMDB_READ_TOKEN fehlt' }, 500);
+  // Nur angemeldete Nutzer (der öffentliche anon-Key allein reicht nicht) oder interne Diagnose
+  if (!userIdFromRequest(req) && req.headers.get('x-cron-secret') !== (await cronSecret())) return json({ error: 'unauthorized' }, 401);
 
   const url = new URL(req.url);
   const path = url.searchParams.get('path') ?? '';

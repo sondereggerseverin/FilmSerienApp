@@ -28,7 +28,8 @@ export default function Import() {
     if (res.canceled || !res.assets?.[0]) return;
     try {
       const asset = res.assets[0];
-      const bytes = await new File(asset.uri).bytes();
+      // Web liefert ein File-Objekt, native Plattformen eine Datei-URI
+      const bytes = asset.file ? new Uint8Array(await asset.file.arrayBuffer()) : await new File(asset.uri).bytes();
       const parsed = parseFiles(readFiles(asset.name, bytes));
       if (!parsed.items.length) return setPhase({ k: 'start', error: parsed.warnings.join('\n') || 'Keine Einträge gefunden.' });
       setPhase({ k: 'parsed', parsed, groups: groupItems(parsed.items) });

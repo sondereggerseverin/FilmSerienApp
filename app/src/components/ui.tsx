@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, useColorScheme, View, type StyleProp, type ViewStyle } from 'react-native';
+import { nextStarValue } from '../data/rating';
 import { img } from '../lib/tmdb';
 
 export function useTheme() {
@@ -94,27 +95,49 @@ export function ProgressBar({ ratio }: { ratio: number }) {
   );
 }
 
-/** Bewertung: 0.5–5 Sterne (intern 1–10) oder 1–10. */
+/**
+ * Bewertung, intern 1–10. Sterne-Skala: fünf Sterne; Tippen auf Stern k gibt k Sterne,
+ * erneutes Tippen auf denselben Stern einen halben weniger, ein drittes Mal löscht.
+ */
 export function RatingInput({ value, scale, onChange }: { value: number | null; scale: 'stars5' | 'ten'; onChange: (v: number | null) => void }) {
   const t = useTheme();
-  const steps = Array.from({ length: 10 }, (_, i) => i + 1);
+  if (scale === 'stars5') {
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        {[1, 2, 3, 4, 5].map((star) => {
+          const v = value ?? 0;
+          const fill = v >= star * 2 ? 1 : v === star * 2 - 1 ? 0.5 : 0;
+          return (
+            <Pressable key={star} accessibilityLabel={`${star} Sterne`} hitSlop={4} onPress={() => onChange(nextStarValue(value, star))} style={{ marginHorizontal: 3 }}>
+              <Text style={{ fontSize: 30, color: t.border }}>★</Text>
+              {fill ? (
+                <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${fill * 100}%`, overflow: 'hidden' }}>
+                  <Text style={{ fontSize: 30, color: '#f5b301' }}>★</Text>
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        })}
+        <T variant="sub" style={{ marginLeft: 8 }}>{value === null ? 'Nicht bewertet' : `${value / 2} / 5`}</T>
+      </View>
+    );
+  }
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-      {steps.map((v) => {
+      {Array.from({ length: 10 }, (_, i) => i + 1).map((v) => {
         const on = value !== null && v <= value;
-        const label = scale === 'stars5' ? (v % 2 === 0 ? `${v / 2}` : `${(v / 2).toFixed(1)}`) : String(v);
         return (
           <Pressable
             key={v}
-            accessibilityLabel={`Bewertung ${label}`}
+            accessibilityLabel={`Bewertung ${v}`}
             onPress={() => onChange(value === v ? null : v)}
-            style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? t.accent : t.card }}
+            style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? t.accent : t.card }}
           >
-            <Text style={{ fontSize: 11, color: on ? t.accentText : t.sub }}>{scale === 'stars5' ? (v % 2 === 0 ? '★' : '½') : v}</Text>
+            <Text style={{ fontSize: 12, color: on ? t.accentText : t.sub }}>{v}</Text>
           </Pressable>
         );
       })}
-      <T variant="sub" style={{ marginLeft: 6 }}>{value === null ? '–' : scale === 'stars5' ? `${value / 2} / 5` : `${value} / 10`}</T>
+      <T variant="sub" style={{ marginLeft: 6 }}>{value === null ? '–' : `${value} / 10`}</T>
     </View>
   );
 }

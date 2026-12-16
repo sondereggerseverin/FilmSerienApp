@@ -19,6 +19,7 @@ import {
 import { cacheTitle, isStale, parseMediaId, refreshAvailability, TTL_MS } from '../../data/media';
 import { currentRun, episodeCode, isAired, type EpisodeRef } from '../../data/progress';
 import { addTitle } from '../../data/refresh';
+import { genreName } from '../../data/genres';
 import type { Offer } from '../../data/providers';
 import { groupName } from '../../data/providers';
 import { ctx } from '../../lib/ctx';
@@ -83,7 +84,7 @@ export default function TitleScreen() {
       .then((d) => {
         const c = kind === 'tv' ? d.aggregate_credits : d.credits;
         setCast((c?.cast ?? []).slice(0, 15).map((p: any) => ({ id: p.id, name: p.name, character: p.character ?? p.roles?.[0]?.character ?? '', profile_path: p.profile_path })));
-        setGenres((d.genres ?? []).map((g: any) => g.name));
+        setGenres((d.genres ?? []).map((g: any) => g.name || genreName(g.id)).filter(Boolean));
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -243,7 +244,10 @@ function Seasons({ mediaId, spoiler }: { mediaId: string; spoiler: boolean }) {
   const run = currentRun(events.map((e) => ({ episodeId: e.episode_id, rewatchNo: e.rewatch_no })));
   const seen = new Set(events.filter((e) => e.rewatch_no === run && e.episode_id !== null).map((e) => e.episode_id!));
   const seasons = [...new Set(eps.map((e) => e.season_no))].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b));
-  const [open, setOpen] = useState<number | null>(null);
+  // Standardmäßig die Staffel mit der nächsten ungesehenen Folge aufklappen
+  const nextSeason = eps.find((e) => e.season_no > 0 && !seen.has(e.episode_id) && isAired(toRef(e), new Date().toISOString().slice(0, 10)))?.season_no ?? null;
+  const [openState, setOpen] = useState<number | null | undefined>(undefined);
+  const open = openState === undefined ? nextSeason : openState;
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
   const today = new Date().toISOString().slice(0, 10);
 

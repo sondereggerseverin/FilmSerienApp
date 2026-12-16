@@ -1,4 +1,2 @@
-# Nur die Teile, die von den Supabase-Standards abweichen.
-# tmdb und recs behalten verify_jwt = true (Standard): Supabase prüft die JWT-Signatur vor dem Aufruf.
-[functions.jobs]
-verify_jwt = false   # nur per pg_cron aufgerufen, geschützt durch x-cron-secret
+# Keine Abweichungen von den Supabase-Standards: tmdb und recs behalten verify_jwt = true.
+# Jobs laufen über recs?job=… mit anon-Key (für verify_jwt) plus x-cron-secret (siehe cron.sql).

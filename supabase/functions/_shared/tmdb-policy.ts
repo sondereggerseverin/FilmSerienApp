@@ -25,7 +25,8 @@ const ROUTES: Route[] = [
   { pattern: /^\/(movie|tv)\/\d+\/watch\/providers$/, ttl: 'dynamic', localized: false },
   { pattern: /^\/(movie|tv)\/\d+\/(recommendations|similar)$/, ttl: 'listing', localized: false },
   { pattern: /^\/tv\/\d+\/season\/\d+$/, ttl: 'dynamic', localized: true },
-  { pattern: /^\/person\/\d+(\/combined_credits)?$/, ttl: 'static', localized: false },
+  { pattern: /^\/person\/\d+$/, ttl: 'static', localized: true },
+  { pattern: /^\/person\/\d+\/combined_credits$/, ttl: 'static', localized: false },
   { pattern: /^\/search\/(multi|movie|tv|person)$/, ttl: 'search', localized: false },
   { pattern: /^\/discover\/(movie|tv)$/, ttl: 'listing', localized: false },
   { pattern: /^\/trending\/(all|movie|tv)\/(day|week)$/, ttl: 'listing', localized: false },
@@ -43,7 +44,7 @@ const ALLOWED_PARAMS = new Set([
   'with_runtime.gte', 'with_runtime.lte', 'vote_count.gte', 'vote_count.lte', 'vote_average.gte',
   'primary_release_date.gte', 'primary_release_date.lte', 'first_air_date.gte', 'first_air_date.lte',
   'air_date.gte', 'air_date.lte', 'sort_by', 'external_source', 'append_to_response',
-  'include_image_language', 'start_date', 'end_date',
+  'include_image_language', 'include_video_language', 'start_date', 'end_date',
 ]);
 
 /** Sprachkette: gewünschte Sprache, dann Deutsch (DE), dann Englisch. */
@@ -70,7 +71,7 @@ export function cacheKey(path: string, params: URLSearchParams, lang: string | n
 }
 
 /** Felder, die TMDB bei fehlender Übersetzung leer liefert. */
-const TEXT_FIELDS = ['title', 'name', 'overview', 'tagline'] as const;
+const TEXT_FIELDS = ['title', 'name', 'overview', 'tagline', 'biography'] as const;
 
 type Json = Record<string, unknown>;
 

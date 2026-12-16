@@ -24,6 +24,7 @@ export function groupName(name: string): string {
     .replace(/\s+(Standard|Basic|basic)\s+with\s+Ads$/i, '')
     .replace(/\s+with\s+Ads$/i, '')
     .replace(/\s+Free$/i, '')
+    .replace(/\s+Kids$/i, '')
     .trim();
 }
 
