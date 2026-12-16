@@ -20,8 +20,10 @@
     "react-native-screens": "~4.31.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "@types/react": "~19.3.0",
+    "better-sqlite3": "^13.2.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -30,7 +32,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/domain/*.test.ts"
+    "test": "node --test src/**/*.test.ts"
   },
   "private": true
 }

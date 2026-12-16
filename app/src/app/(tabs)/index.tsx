@@ -1,7 +1,7 @@
 import { useQuery } from '@powersync/react-native';
 import { useMemo } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { episodeCode, showProgress, sortUpNext, type EpisodeRef, type WatchEventRef } from '../../domain/progress';
+import { episodeCode, showProgress, sortUpNext, type EpisodeRef, type WatchEventRef } from '../../data/progress';
 import { markEpisodeWatched } from '../../lib/library';
 import { TMDB_IMAGE } from '../../lib/tmdb';
 

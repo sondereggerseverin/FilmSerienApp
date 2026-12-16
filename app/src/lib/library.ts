@@ -8,7 +8,7 @@ import {
   type EpisodeRef,
   type LibStatus,
   type WatchEventRef,
-} from '../domain/progress';
+} from '../data/progress';
 import { db } from './powersync/db';
 import { supabase } from './supabase';
 
