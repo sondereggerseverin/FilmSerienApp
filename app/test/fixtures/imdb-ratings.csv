@@ -1,0 +1,4 @@
+Const,Your Rating,Date Rated,Title,Original Title,URL,Title Type,IMDb Rating,Runtime (mins),Year,Genres,Num Votes,Release Date,Directors
+tt0816692,9,2020-04-01,Testfilm,Test Movie,https://www.imdb.com/title/tt0816692/,Movie,8.7,169,2014,"Adventure, Drama",2000000,2014-10-26,Someone
+tt5753856,10,2021-01-01,Testserie,Test Series,https://www.imdb.com/title/tt5753856/,TV Series,8.7,60,2017,Drama,400000,2017-12-01,
+tt9999999,7,2021-01-01,Eine Folge,,https://www.imdb.com/title/tt9999999/,TV Episode,8.0,50,2019,Drama,100,2019-01-01,
