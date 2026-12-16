@@ -1,0 +1,16 @@
+# PowerSync Sync Rules
+# Jeder Nutzer bekommt genau einen Bucket mit allen eigenen Zeilen.
+# Der TMDB-Metadaten-Cache wird NICHT über PowerSync verteilt: Das Gerät hält die
+# Metadaten seiner Bibliothek in lokalen Tabellen (localOnly) und füllt sie über den TMDB-Proxy.
+bucket_definitions:
+  user_data:
+    parameters: SELECT request.user_id() AS user_id
+    data:
+      - SELECT * FROM profile WHERE user_id = bucket.user_id
+      - SELECT * FROM user_provider WHERE user_id = bucket.user_id
+      - SELECT * FROM library_entry WHERE user_id = bucket.user_id
+      - SELECT * FROM watch_event WHERE user_id = bucket.user_id
+      - SELECT * FROM user_list WHERE user_id = bucket.user_id
+      - SELECT * FROM list_item WHERE user_id = bucket.user_id
+      - SELECT * FROM feedback WHERE user_id = bucket.user_id
+      - SELECT * FROM rec_candidate WHERE user_id = bucket.user_id
