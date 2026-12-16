@@ -4,6 +4,9 @@ on:
     branches: [main, phase1-fundament]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -35,3 +38,12 @@ jobs:
           name: filmserien-apk
           path: app/android/app/build/outputs/apk/release/*.apk
           retention-days: 30
+      # Feste Vorab-Version "apk-latest": immer die neueste APK zum Herunterladen (Releases-Seite des Repos)
+      - run: cp android/app/build/outputs/apk/release/app-release.apk FilmSerien.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: Android-APK (neuester Stand)
+          prerelease: true
+          files: app/FilmSerien.apk
+          body: Zum direkten Installieren auf Android (Installation aus unbekannten Quellen erlauben). Wird bei jedem Push neu gebaut.
