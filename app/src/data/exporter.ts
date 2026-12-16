@@ -1,6 +1,7 @@
 // Vollständiger Export der eigenen Daten (JSON und CSV), inklusive TMDB-, IMDb- und TVDB-IDs,
 // damit er ohne diese App lesbar und in andere Dienste importierbar ist.
 
+import { strToU8, zipSync } from 'fflate';
 import { toCsv } from './csv.ts';
 import type { Tx } from './tx.ts';
 
@@ -54,4 +55,17 @@ export function exportCsvFiles(data: ExportData): Record<string, string> {
     'list_items.csv': toCsv(data.list_items),
     'feedback.csv': toCsv(data.feedback),
   };
+}
+
+/** Export als ZIP: export.json (vollständig, wieder importierbar) plus CSV-Dateien für Tabellenprogramme. */
+export function exportZip(data: ExportData): Uint8Array {
+  const files: Record<string, Uint8Array> = { 'export.json': strToU8(JSON.stringify(data, null, 2)) };
+  for (const [name, csv] of Object.entries(exportCsvFiles(data))) files[name] = strToU8(csv);
+  files['LIESMICH.txt'] = strToU8(
+    'Vollständiger Export deiner Film- und Seriendaten.\n' +
+      'export.json enthält alles (inkl. TMDB-, IMDb- und TVDB-IDs). Die CSV-Dateien lassen sich in Excel/Numbers öffnen.\n' +
+      'Episoden ohne Datum haben precision=unknown und ein leeres watched_at.\n' +
+      'Metadaten: TMDB (themoviedb.org). Diese App ist nicht von TMDB unterstützt oder zertifiziert.\n',
+  );
+  return zipSync(files, { level: 6 });
 }

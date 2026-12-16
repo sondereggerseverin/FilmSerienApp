@@ -98,3 +98,73 @@ test('Übernehmen: Episoden zugeordnet, unbekannte übersprungen, Wiederholung e
   assert.ok(hist.some((h) => h.tvdb_id === '334824' && h.season_no === '1' && h.episode_no === '2'));
   assert.ok(hist.some((h) => h.media_id === 'movie:200' && h.watched_at === '' && h.precision === 'unknown'));
 });
+
+test('Trakt: Verlauf mit exakter Zeit, Film-Bewertung, Watchlist, direkte TMDB-IDs ohne Suche', async () => {
+  const zip = zipSync({
+    'trakt/history.json': strToU8(fx('trakt-history.json')),
+    'trakt/ratings.json': strToU8(fx('trakt-ratings.json')),
+    'trakt/watchlist.json': strToU8(fx('trakt-watchlist.json')),
+  });
+  const files = readFiles('trakt.zip', zip);
+  assert.equal(detectSource(files), 'trakt');
+  const res = parseFiles(files);
+  assert.equal(res.source, 'trakt');
+  assert.equal(res.items.filter((i) => i.watched).length, 3);
+  assert.ok(res.items.some((i) => i.kind === 'movie' && i.rating === 9));
+  assert.ok(!res.items.some((i) => i.rating === 7), 'Episoden-Bewertungen werden nicht als Serienbewertung übernommen');
+  const groups = groupItems(res.items);
+  assert.deepEqual(groups.map((g) => g.key).sort(), ['movie:200', 'tv:100', 'tv:300']);
+
+  const f = fakeTmdb();
+  const matched = await matchAll(f, groups);
+  assert.ok(matched.every((g) => g.confidence === 1));
+  assert.ok(!f.calls.some((c) => c.startsWith('/search') || c.startsWith('/find')), 'keine Suche nötig');
+
+  const ctx = testCtx('2026-12-16T12:00:00Z');
+  const r = await applyImport(ctx, fakeTmdb({ '/tv/300': { id: 300, name: 'Andere Serie', seasons: [] } }), matched);
+  assert.deepEqual([r.titles, r.events], [3, 3]);
+  const ev = await ctx.db.getOptional<{ watched_at: string; precision: string }>("SELECT watched_at, precision FROM watch_event WHERE episode_id = 1012");
+  assert.deepEqual({ ...ev }, { watched_at: '2025-03-02T20:15:00.000Z', precision: 'exact' });
+});
+
+test('Trakt: "watched"-Zusammenfassung wird nur ohne Verlauf genutzt', () => {
+  const watched = JSON.stringify([
+    { plays: 2, last_watched_at: '2025-03-02T20:15:00.000Z', show: { title: 'Testserie', ids: { tmdb: 100 } }, seasons: [{ number: 1, episodes: [{ number: 1, plays: 1, last_watched_at: '2025-03-01T20:15:00.000Z' }, { number: 1 + 1, plays: 1, last_watched_at: null }] }] },
+  ]);
+  const only = parseFiles({ 'watched-shows.json': watched });
+  assert.equal(only.items.length, 2);
+  assert.equal(only.items[1].precision, 'unknown');
+  const both = parseFiles({ 'watched-shows.json': watched, 'history.json': fx('trakt-history.json') });
+  assert.equal(both.items.length, 3);
+});
+
+test('Eigener Export lässt sich vollständig wieder importieren (Rundreise)', async () => {
+  const { exportZip } = await import('./exporter.ts');
+  const { setManualStatus, toggleFavorite, setNotes, logMovie, markEpisodeWatched } = await import('./library.ts');
+  const { cacheTitle } = await import('./media.ts');
+  const f = fakeTmdb();
+  const a = testCtx('2026-12-16T12:00:00Z');
+  await cacheTitle(a, f, 'tv:100');
+  await markEpisodeWatched(a, 'tv:100', { id: 1011, seasonNo: 1, episodeNo: 1, airDate: '2017-12-01' });
+  await setManualStatus(a, 'tv:100', 'on_hold');
+  await logMovie(a, 'movie:200', null, 'unknown');
+  await toggleFavorite(a, 'movie:200');
+  await setNotes(a, 'movie:200', 'Nochmal im Kino');
+  const zip = exportZip(await buildExport(a.db, a.now()));
+
+  const files = readFiles('export.zip', zip);
+  assert.equal(detectSource(files), 'filmserien');
+  const parsed = parseFiles(files);
+  const b = testCtx('2026-12-17T12:00:00Z');
+  await applyImport(b, f, await matchAll(f, groupItems(parsed.items)));
+  const rows = await b.db.getAll<any>('SELECT media_id, status, status_manual, is_favorite, notes FROM library_entry ORDER BY media_id');
+  assert.deepEqual(rows.map((r) => ({ ...r })), [
+    { media_id: 'movie:200', status: 'completed', status_manual: 0, is_favorite: 1, notes: 'Nochmal im Kino' },
+    { media_id: 'tv:100', status: 'on_hold', status_manual: 1, is_favorite: 0, notes: null },
+  ]);
+  const ev = await b.db.getAll<any>('SELECT media_id, episode_id, watched_at, precision FROM watch_event ORDER BY media_id');
+  assert.deepEqual(ev.map((e) => ({ ...e })), [
+    { media_id: 'movie:200', episode_id: null, watched_at: null, precision: 'unknown' },
+    { media_id: 'tv:100', episode_id: 1011, watched_at: '2026-12-16T12:00:00.000Z', precision: 'exact' },
+  ]);
+});

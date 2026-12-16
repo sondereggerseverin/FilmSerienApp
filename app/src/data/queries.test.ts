@@ -40,8 +40,8 @@ test('Watchlist + "In meinen Abos" + Laufzeit', async () => {
   const db = await seed();
   assert.deepEqual(await run(db, { statuses: ['watchlist'] }), ['movie:2', 'movie:1']);
   assert.deepEqual(await run(db, { statuses: ['watchlist'], availability: 'subs' }), ['movie:1']);
-  assert.deepEqual(await run(db, { statuses: ['watchlist'], availability: 'subs', providerId: 8 }), ['movie:1']);
-  assert.deepEqual(await run(db, { statuses: ['watchlist'], availability: 'subs', providerId: 9 }), []);
+  assert.deepEqual(await run(db, { statuses: ['watchlist'], availability: 'subs', providerIds: [8, 1796] }), ['movie:1']);
+  assert.deepEqual(await run(db, { statuses: ['watchlist'], availability: 'subs', providerIds: [9] }), []);
   assert.deepEqual(await run(db, { statuses: ['watchlist'], availability: 'rent_buy' }), ['movie:2']);
   assert.deepEqual(await run(db, { maxRuntime: 90 }), ['tv:4', 'movie:1']);
 });
@@ -77,4 +77,17 @@ test('Rails zeigen keine Titel aus Bibliothek oder mit Ausblenden-Feedback', asy
   const q = railQuery('for_you', false);
   const rows = await db.getAll<{ media_id: string }>(q.sql, q.params);
   assert.deepEqual(rows.map((r) => r.media_id), ['movie:50']);
+});
+
+test('Nur-Abos-Filter in Rails nutzt Server-Verfügbarkeit, wenn lokal nichts bekannt ist', async () => {
+  const db = await seed();
+  await db.execute(`INSERT INTO rec_candidate (id, user_id, rail, media_id, score, reason, parts) VALUES
+    ('a', 'u', 'for_you', 'movie:60', 0.9, '{}', '{"onSubs":true}'),
+    ('b', 'u', 'for_you', 'movie:61', 0.8, '{}', '{"onSubs":false}'),
+    ('c', 'u', 'for_you', 'movie:62', 0.7, '{}', '{"onSubs":true}')`);
+  // lokal neuer Stand: movie:62 ist nicht mehr im Abo
+  await db.execute(`INSERT INTO my_availability (id, media_id, on_subs, providers, region) VALUES ('movie:62', 'movie:62', 0, '[]', 'CH')`);
+  const q = railQuery('for_you', true);
+  const rows = await db.getAll<{ media_id: string }>(q.sql, q.params);
+  assert.deepEqual(rows.map((r) => r.media_id), ['movie:60']);
 });

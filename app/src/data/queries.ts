@@ -14,8 +14,8 @@ export interface LibraryFilter {
   statuses?: LibStatus[];
   kind?: 'movie' | 'tv';
   availability?: Availability;
-  /** nur bei 'subs': einzelner Anbieter */
-  providerId?: number;
+  /** nur bei 'subs': einzelner Dienst (alle TMDB-Varianten-IDs, z. B. Netflix und Netflix mit Werbung) */
+  providerIds?: number[];
   maxRuntime?: number;
   genreId?: number;
   yearFrom?: number;
@@ -67,10 +67,10 @@ export function libraryQuery(f: LibraryFilter): Query {
     params.push(`${f.kind}:%`);
   }
   if (f.availability === 'subs') {
-    if (f.providerId !== undefined) {
-      // einzelner Anbieter: in den gespeicherten Angeboten suchen
-      where.push(`EXISTS (SELECT 1 FROM json_each(a.providers) j WHERE json_extract(j.value, '$.providerId') = ? AND json_extract(j.value, '$.kind') = 'flatrate')`);
-      params.push(f.providerId);
+    if (f.providerIds?.length) {
+      // einzelner Dienst: in den gespeicherten Angeboten suchen
+      where.push(`EXISTS (SELECT 1 FROM json_each(a.providers) j WHERE json_extract(j.value, '$.providerId') IN (${f.providerIds.map(() => '?').join(', ')}) AND json_extract(j.value, '$.kind') = 'flatrate')`);
+      params.push(...f.providerIds);
     } else where.push('a.on_subs = 1');
   }
   if (f.availability === 'free') where.push('a.is_free = 1');
@@ -162,6 +162,7 @@ export interface RecRow {
   rail: string;
   score: number;
   reason: string;
+  parts: string | null;
   title: string | null;
   poster_path: string | null;
   on_subs: number | null;
@@ -171,12 +172,18 @@ export interface RecRow {
 /** Eine Empfehlungs-Rail, lokal gefiltert (keine toten Empfehlungen, auch offline). */
 export function railQuery(rail: string, onlySubs: boolean, limit = 20): Query {
   return {
-    sql: `SELECT r.media_id, r.rail, r.score, r.reason, m.title, m.poster_path, a.on_subs, a.providers
+    // Verfügbarkeit: lokal frischer Stand, sonst die vom Server mitberechnete (parts.onSubs)
+    sql: `SELECT r.media_id, r.rail, r.score, r.reason, r.parts, m.title, m.poster_path, a.on_subs, a.providers
       FROM rec_candidate r
       LEFT JOIN media_local m ON m.id = r.media_id
       LEFT JOIN my_availability a ON a.media_id = r.media_id
-      WHERE r.rail = ? AND r.media_id NOT IN (${EXCLUDED_IDS_SQL}) ${onlySubs ? 'AND a.on_subs = 1' : ''}
+      WHERE r.rail = ? AND r.media_id NOT IN (${EXCLUDED_IDS_SQL})
+        ${onlySubs ? "AND COALESCE(a.on_subs, json_extract(r.parts, '$.onSubs')) IN (1, 'true')" : ''}
       ORDER BY r.score DESC LIMIT ?`,
     params: [rail, limit],
   };
 }
+
+/** Vorhandene Rails in fester Reihenfolge: Für dich, Weil du …, Versteckte Perlen. */
+export const RAILS_SQL = `SELECT rail, COUNT(*) AS n, MAX(generated_at) AS generated_at FROM rec_candidate GROUP BY rail
+  ORDER BY CASE WHEN rail = 'for_you' THEN 0 WHEN rail LIKE 'because:%' THEN 1 ELSE 2 END, MAX(score) DESC`;

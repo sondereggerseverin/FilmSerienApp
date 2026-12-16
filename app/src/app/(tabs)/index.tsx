@@ -1,118 +1,153 @@
 import { useQuery } from '@powersync/react-native';
-import { useMemo } from 'react';
-import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { episodeCode, showProgress, sortUpNext, type EpisodeRef, type WatchEventRef } from '../../data/progress';
-import { markEpisodeWatched } from '../../lib/library';
-import { TMDB_IMAGE } from '../../lib/tmdb';
+import { Link, router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { FlatList, Pressable, SectionList, View } from 'react-native';
+import { Button, Chip, Empty, Poster, ProgressBar, Screen, T, styles, useTheme } from '../../components/ui';
+import { markEpisodeWatched, unmarkEpisode } from '../../data/library';
+import { episodeCode, type EpisodeRef } from '../../data/progress';
+import { libraryQuery, type LibraryRow } from '../../data/queries';
+import { buildUpNext, UP_NEXT_SQL, type UpNextRow } from '../../data/upnext';
+import { ctx } from '../../lib/ctx';
+import { maybeRequestRecs } from '../../lib/lifecycle';
 
-interface EntryRow {
-  media_id: string;
-  status: string;
-  last_watched_at: string | null;
-  up_next_boost: string | null;
-  title: string | null;
-  poster_path: string | null;
-}
+const fmtDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' });
 
 /** Startscreen: laufende Serien mit nächster Folge und 1-Tap-Abhaken. Liest ausschließlich lokal. */
 export default function UpNext() {
-  const { data: entries } = useQuery<EntryRow>(
-    `SELECT le.media_id, le.status, le.last_watched_at, le.up_next_boost, m.title, m.poster_path
-       FROM library_entry le LEFT JOIN media_local m ON m.id = le.media_id
-      WHERE le.deleted_at IS NULL AND le.media_id LIKE 'tv:%' AND le.status IN ('watching', 'caught_up')`,
-  );
-  const { data: episodes } = useQuery<{ media_id: string; episode_id: number; season_no: number; episode_no: number; air_date: string | null; name: string | null }>(
-    `SELECT e.media_id, e.episode_id, e.season_no, e.episode_no, e.air_date, e.name FROM episode_local e
-      WHERE e.media_id IN (SELECT media_id FROM library_entry WHERE deleted_at IS NULL AND status IN ('watching', 'caught_up'))`,
-  );
-  const { data: events } = useQuery<{ media_id: string; episode_id: number | null; rewatch_no: number }>(
-    `SELECT media_id, episode_id, rewatch_no FROM watch_event
-      WHERE deleted_at IS NULL AND media_id IN (SELECT media_id FROM library_entry WHERE deleted_at IS NULL AND status IN ('watching', 'caught_up'))`,
-  );
-
-  const rows = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const epsBy = new Map<string, (EpisodeRef & { name: string | null })[]>();
-    for (const e of episodes) {
-      const list = epsBy.get(e.media_id) ?? [];
-      list.push({ id: e.episode_id, seasonNo: e.season_no, episodeNo: e.episode_no, airDate: e.air_date, name: e.name });
-      epsBy.set(e.media_id, list);
-    }
-    const evBy = new Map<string, WatchEventRef[]>();
-    for (const e of events) {
-      const list = evBy.get(e.media_id) ?? [];
-      list.push({ episodeId: e.episode_id, rewatchNo: e.rewatch_no });
-      evBy.set(e.media_id, list);
-    }
-    const items = entries.map((en) => ({
-      mediaId: en.media_id,
-      title: en.title ?? en.media_id,
-      posterPath: en.poster_path,
-      lastWatchedAt: en.last_watched_at,
-      upNextBoost: en.up_next_boost,
-      progress: showProgress(epsBy.get(en.media_id) ?? [], evBy.get(en.media_id) ?? [], today),
-    }));
-    // Serien mit offener Folge zuerst (Smart Sorting), aufgeholte ("wartet auf neue Folgen") darunter.
-    return [...sortUpNext(items.filter((i) => i.progress.next)), ...items.filter((i) => !i.progress.next)];
-  }, [entries, episodes, events]);
-
-  if (rows.length === 0) {
-    return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>Noch keine laufenden Serien. Füge über die Suche eine Serie hinzu.</Text>
-      </View>
-    );
-  }
-
+  const [mode, setMode] = useState<'shows' | 'movies'>('shows');
   return (
-    <FlatList
-      data={rows}
-      keyExtractor={(r) => r.mediaId}
-      contentContainerStyle={{ padding: 12, gap: 12 }}
-      renderItem={({ item }) => {
-        const { next, ratio, seen, aired } = item.progress;
-        return (
-          <View style={styles.card}>
-            {item.posterPath ? (
-              <Image source={{ uri: `${TMDB_IMAGE}/w154${item.posterPath}` }} style={styles.poster} />
-            ) : (
-              <View style={[styles.poster, styles.posterEmpty]} />
-            )}
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
-              <Text style={styles.sub}>
-                {next ? `Nächste: ${episodeCode(next)}` : 'Aufgeholt, wartet auf neue Folgen'} · {seen}/{aired}
-              </Text>
-              <View style={styles.bar}>
-                <View style={[styles.barFill, { width: `${Math.round(ratio * 100)}%` }]} />
-              </View>
-            </View>
-            {next && (
-              <Pressable
-                accessibilityLabel={`${episodeCode(next)} als gesehen markieren`}
-                style={styles.check}
-                onPress={() => markEpisodeWatched(item.mediaId, next).catch(console.error)}
-              >
-                <Text style={styles.checkText}>✓</Text>
-              </Pressable>
-            )}
-          </View>
-        );
-      }}
-    />
+    <Screen>
+      <View style={[styles.row, { paddingHorizontal: 12, paddingTop: 8 }]}>
+        <Chip label="Serien" active={mode === 'shows'} onPress={() => setMode('shows')} />
+        <Chip label="Film-Watchlist" active={mode === 'movies'} onPress={() => setMode('movies')} />
+      </View>
+      {mode === 'shows' ? <Shows /> : <Movies />}
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  emptyText: { color: '#666', textAlign: 'center' },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, borderRadius: 12, backgroundColor: '#f4f4f5' },
-  poster: { width: 54, height: 81, borderRadius: 6 },
-  posterEmpty: { backgroundColor: '#ddd' },
-  title: { fontSize: 16, fontWeight: '600' },
-  sub: { color: '#555' },
-  bar: { height: 4, backgroundColor: '#ddd', borderRadius: 2, overflow: 'hidden' },
-  barFill: { height: 4, backgroundColor: '#111' },
-  check: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#111', alignItems: 'center', justifyContent: 'center' },
-  checkText: { color: '#fff', fontSize: 20, fontWeight: '700' },
-});
+function Shows() {
+  const t = useTheme();
+  const { data: entries } = useQuery(UP_NEXT_SQL.entries);
+  const { data: episodes } = useQuery(UP_NEXT_SQL.episodes);
+  const { data: events } = useQuery(UP_NEXT_SQL.events);
+  const [undo, setUndo] = useState<{ mediaId: string; ep: EpisodeRef; title: string } | null>(null);
+  const today = new Date().toISOString().slice(0, 10);
+  const { active, waiting } = useMemo(() => buildUpNext(entries as any, episodes as any, events as any, today), [entries, episodes, events, today]);
+
+  const check = async (row: UpNextRow) => {
+    const ep = row.progress.next!;
+    await markEpisodeWatched(ctx(), row.mediaId, ep);
+    setUndo({ mediaId: row.mediaId, ep, title: `${row.title} ${episodeCode(ep)}` });
+    void maybeRequestRecs();
+  };
+
+  if (!active.length && !waiting.length) {
+    return (
+      <Empty
+        title="Noch keine laufenden Serien"
+        note="Füge über die Suche eine Serie hinzu oder importiere deine Historie."
+        action={
+          <View style={{ gap: 8 }}>
+            <Button title="Serie suchen" onPress={() => router.push('/search')} />
+            <Button title="Importieren" kind="secondary" onPress={() => router.push('/import')} />
+          </View>
+        }
+      />
+    );
+  }
+
+  const sections = [
+    { key: 'active', title: 'Weiterschauen', data: active },
+    ...(waiting.length ? [{ key: 'waiting', title: 'Wartet auf neue Folgen', data: waiting }] : []),
+  ];
+
+  return (
+    <View style={{ flex: 1 }}>
+      <SectionList
+        sections={sections}
+        keyExtractor={(r) => r.mediaId}
+        contentContainerStyle={{ padding: 12, gap: 10 }}
+        renderSectionHeader={({ section }) => <T variant="h3" style={{ marginTop: 8, marginBottom: 4 }}>{section.title}</T>}
+        renderItem={({ item }) => {
+          const { next, ratio, seen, aired } = item.progress;
+          return (
+            <Pressable onPress={() => router.push(`/title/${item.mediaId}`)} style={[styles.row, { padding: 8, borderRadius: 12, backgroundColor: t.card, gap: 12 }]}>
+              <Poster path={item.posterPath} width={54} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <T variant="h3" numberOfLines={1}>{item.title}</T>
+                {next ? (
+                  <T variant="sub" numberOfLines={1}>
+                    {item.isNew ? 'Neu · ' : ''}{episodeCode(next)}{item.nextName ? ` · ${item.nextName}` : ''}
+                  </T>
+                ) : (
+                  <T variant="sub">{item.nextAirDate ? `Nächste Folge: ${fmtDay(item.nextAirDate)}` : 'Kein Termin bekannt'}</T>
+                )}
+                <View style={[styles.row, { gap: 8 }]}>
+                  <View style={{ flex: 1 }}><ProgressBar ratio={ratio} /></View>
+                  <T variant="small">{seen}/{aired}</T>
+                </View>
+              </View>
+              {next ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${episodeCode(next)} von ${item.title} als gesehen markieren`}
+                  hitSlop={8}
+                  onPress={() => check(item).catch(console.error)}
+                  style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <T style={{ color: t.accentText, fontSize: 20, fontWeight: '700' }}>✓</T>
+                </Pressable>
+              ) : null}
+            </Pressable>
+          );
+        }}
+      />
+      {undo ? (
+        <View style={[styles.row, { position: 'absolute', left: 12, right: 12, bottom: 12, padding: 12, borderRadius: 12, backgroundColor: t.accent }]}>
+          <T style={{ color: t.accentText, flex: 1 }} numberOfLines={1}>Gesehen: {undo.title}</T>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              void unmarkEpisode(ctx(), undo.mediaId, undo.ep.id);
+              setUndo(null);
+            }}
+          >
+            <T style={{ color: t.accentText, fontWeight: '700' }}>Rückgängig</T>
+          </Pressable>
+          <Pressable accessibilityLabel="Hinweis schließen" onPress={() => setUndo(null)} hitSlop={8}>
+            <T style={{ color: t.accentText }}>✕</T>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Movies() {
+  const t = useTheme();
+  const q = libraryQuery({ statuses: ['watchlist'], kind: 'movie', sort: 'added' });
+  const { data } = useQuery<LibraryRow>(q.sql, q.params);
+  if (!data.length) return <Empty title="Keine Filme auf der Watchlist" action={<Button title="Film suchen" onPress={() => router.push('/search')} />} />;
+  return (
+    <FlatList
+      data={data}
+      keyExtractor={(r) => r.media_id}
+      contentContainerStyle={{ padding: 12, gap: 10 }}
+      renderItem={({ item }) => (
+        <Link href={`/title/${item.media_id}`} asChild>
+          <Pressable style={[styles.row, { padding: 8, borderRadius: 12, backgroundColor: t.card, gap: 12 }]}>
+            <Poster path={item.poster_path} width={54} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <T variant="h3" numberOfLines={1}>{item.title ?? 'Lädt …'}</T>
+              <T variant="sub">
+                {[item.release_date?.slice(0, 4), item.runtime_min ? `${item.runtime_min} Min.` : null].filter(Boolean).join(' · ')}
+              </T>
+              {item.on_subs ? <T variant="small">In deinen Abos</T> : null}
+            </View>
+          </Pressable>
+        </Link>
+      )}
+    />
+  );
+}

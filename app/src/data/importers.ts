@@ -1,4 +1,4 @@
-// Import-Adapter für Letterboxd, IMDb und TV Time: Dateien lesen, Titel bei TMDB zuordnen,
+// Import-Adapter für Letterboxd, IMDb, TV Time, Trakt und den eigenen Export: Dateien lesen, Titel bei TMDB zuordnen,
 // Vorschau mit Konflikten erzeugen und bestätigte Einträge lokal anlegen.
 
 import { unzipSync, strFromU8 } from 'fflate';
@@ -7,7 +7,7 @@ import { ensureEntry, recomputeStatus } from './library.ts';
 import { cacheTitle, type TmdbFetch } from './media.ts';
 import type { Ctx } from './tx.ts';
 
-export type ImportSource = 'letterboxd' | 'imdb' | 'tvtime';
+export type ImportSource = 'letterboxd' | 'imdb' | 'tvtime' | 'trakt' | 'filmserien';
 
 export interface ImportItem {
   source: ImportSource;
@@ -16,6 +16,8 @@ export interface ImportItem {
   year: number | null;
   imdbId?: string;
   tvdbId?: number;
+  /** direkt bekannte TMDB-ID (Trakt, eigener Export): keine Suche nötig */
+  tmdbId?: number;
   season?: number;
   episode?: number;
   /** ISO-Zeit oder null (Datum unbekannt) */
@@ -26,6 +28,10 @@ export interface ImportItem {
   watched: boolean;
   watchlist: boolean;
   rewatch: boolean;
+  /** nur eigener Export: Favorit, Notiz, manueller Status */
+  favorite?: boolean;
+  notes?: string | null;
+  manualStatus?: 'on_hold' | 'dropped';
 }
 
 export interface ParseResult {
@@ -46,7 +52,7 @@ export function readFiles(name: string, bytes: Uint8Array): Record<string, strin
     const entries = unzipSync(bytes);
     const out: Record<string, string> = {};
     for (const [path, data] of Object.entries(entries)) {
-      if (path.toLowerCase().endsWith('.csv')) out[path.split('/').pop()!.toLowerCase()] = strFromU8(data);
+      if (/\.(csv|json)$/i.test(path) && !path.startsWith('__MACOSX')) out[path.split('/').pop()!.toLowerCase()] = strFromU8(data);
     }
     return out;
   }
@@ -56,6 +62,9 @@ export function readFiles(name: string, bytes: Uint8Array): Record<string, strin
 export function detectSource(files: Record<string, string>): ImportSource | null {
   const names = Object.keys(files);
   const headers = Object.values(files).map((t) => t.split(/\r?\n/, 1)[0] ?? '');
+  const jsons = Object.entries(files).filter(([n]) => n.endsWith('.json')).map(([, t]) => t.trimStart());
+  if (jsons.some((t) => t.startsWith('{') && /"format"\s*:\s*"filmserien-export"/.test(t.slice(0, 200)))) return 'filmserien';
+  if (jsons.some((t) => t.startsWith('[') && /"(movie|show|episode)"\s*:\s*\{/.test(t.slice(0, 4000)) && /"ids"\s*:/.test(t.slice(0, 4000)))) return 'trakt';
   if (headers.some((h) => /Letterboxd URI/i.test(h))) return 'letterboxd';
   if (headers.some((h) => /^﻿?"?Const"?,/i.test(h) || /,"?Your Rating"?,/i.test(h))) return 'imdb';
   if (names.some((n) => /seen_episode|tracking-prod-records|followed_tv_show|user_tv_show_data/.test(n))) return 'tvtime';
@@ -189,12 +198,126 @@ export function parseTvTime(files: Record<string, string>): ParseResult {
   return { source: 'tvtime', items, warnings };
 }
 
+// ------------------------------------ Trakt ------------------------------------
+// Trakt-Exporte (Datenexport bzw. API-Dumps) sind JSON-Arrays im Format der Trakt-API:
+// Verlauf (watched_at), Bewertungen (rating/rated_at), Watchlist (listed_at) und
+// "watched"-Zusammenfassungen (plays/last_watched_at). Die Erkennung läuft über den Inhalt,
+// nicht über Dateinamen, weil diese je nach Export-Werkzeug variieren.
+
+interface TraktIds { trakt?: number; tmdb?: number | null; imdb?: string | null; tvdb?: number | null }
+interface TraktMedia { title?: string; year?: number | null; ids?: TraktIds }
+
+function traktBase(kind: 'movie' | 'tv', m: TraktMedia | undefined): Omit<ImportItem, 'watchedAt' | 'precision' | 'rating' | 'watched' | 'watchlist' | 'rewatch'> | null {
+  if (!m?.ids) return null;
+  return {
+    source: 'trakt',
+    kind,
+    title: m.title ?? '',
+    year: m.year ?? null,
+    tmdbId: m.ids.tmdb ?? undefined,
+    imdbId: m.ids.imdb ?? undefined,
+    tvdbId: m.ids.tvdb ?? undefined,
+  };
+}
+
+const traktTime = (s: unknown) => (typeof s === 'string' && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null);
+
+export function parseTrakt(files: Record<string, string>): ParseResult {
+  const history: ImportItem[] = [];
+  const summary: ImportItem[] = [];
+  const other: ImportItem[] = [];
+  const warnings: string[] = [];
+  const empty = { watchedAt: null, precision: 'unknown' as const, rating: null, watched: false, watchlist: false, rewatch: false };
+
+  for (const [name, text] of Object.entries(files)) {
+    if (!name.endsWith('.json')) continue;
+    let rows: any[];
+    try {
+      rows = JSON.parse(text);
+    } catch {
+      warnings.push(`${name}: kein gültiges JSON`);
+      continue;
+    }
+    if (!Array.isArray(rows)) continue;
+    for (const r of rows) {
+      if (!r || typeof r !== 'object') continue;
+      if ('watched_at' in r) {
+        const at = traktTime(r.watched_at);
+        if (r.movie) {
+          const b = traktBase('movie', r.movie);
+          if (b) history.push({ ...b, ...empty, watchedAt: at, precision: at ? 'exact' : 'unknown', watched: true });
+        } else if (r.episode && r.show) {
+          const b = traktBase('tv', r.show);
+          if (b) history.push({ ...b, ...empty, season: r.episode.season, episode: r.episode.number, watchedAt: at, precision: at ? 'exact' : 'unknown', watched: true });
+        }
+      } else if ('rating' in r && (r.movie || (r.show && !r.episode && !r.season))) {
+        const b = r.movie ? traktBase('movie', r.movie) : traktBase('tv', r.show);
+        const rating = Number(r.rating);
+        if (b && rating >= 1 && rating <= 10) other.push({ ...b, ...empty, rating: Math.round(rating) });
+      } else if ('listed_at' in r && (r.movie || r.show)) {
+        const b = r.movie ? traktBase('movie', r.movie) : traktBase('tv', r.show);
+        if (b) other.push({ ...b, ...empty, watchlist: true });
+      } else if ('plays' in r) {
+        if (r.movie) {
+          const b = traktBase('movie', r.movie);
+          const at = traktTime(r.last_watched_at);
+          if (b) summary.push({ ...b, ...empty, watchedAt: at, precision: at ? 'exact' : 'unknown', watched: true });
+        } else if (r.show && Array.isArray(r.seasons)) {
+          const b = traktBase('tv', r.show);
+          if (!b) continue;
+          for (const s of r.seasons) {
+            for (const e of s.episodes ?? []) {
+              const at = traktTime(e.last_watched_at);
+              summary.push({ ...b, ...empty, season: s.number, episode: e.number, watchedAt: at, precision: at ? 'exact' : 'unknown', watched: true });
+            }
+          }
+        }
+      }
+    }
+  }
+  // Der Verlauf ist genauer (jede Sichtung einzeln); Zusammenfassungen nur ohne Verlauf verwenden.
+  const items = [...(history.length ? history : summary), ...other];
+  if (!items.length) warnings.push('Keine Einträge gefunden. Bitte den Trakt-Datenexport (JSON) als ZIP auswählen.');
+  return { source: 'trakt', items, warnings };
+}
+
+// ------------------------------- Eigener Export (Rundreise) -------------------------------
+
+export function parseOwnExport(files: Record<string, string>): ParseResult {
+  const text = Object.entries(files).find(([n, t]) => n.endsWith('.json') && t.includes('"filmserien-export"'))?.[1];
+  const data = text ? JSON.parse(text) : null;
+  const items: ImportItem[] = [];
+  const toKind = (id: string) => (id.startsWith('tv:') ? 'tv' : 'movie') as 'movie' | 'tv';
+  const toId = (id: string) => Number(id.split(':')[1]);
+  for (const l of data?.library ?? []) {
+    if (typeof l.media_id !== 'string') continue;
+    items.push({
+      source: 'filmserien', kind: toKind(l.media_id), tmdbId: toId(l.media_id), title: l.title ?? l.media_id, year: l.year ? Number(l.year) : null,
+      watchedAt: null, precision: 'unknown', rating: l.rating ?? null, watched: false, watchlist: true, rewatch: false,
+      favorite: !!l.is_favorite, notes: l.notes ?? null,
+      manualStatus: l.status_manual && (l.status === 'on_hold' || l.status === 'dropped') ? l.status : undefined,
+    });
+  }
+  for (const h of data?.history ?? []) {
+    if (typeof h.media_id !== 'string') continue;
+    items.push({
+      source: 'filmserien', kind: toKind(h.media_id), tmdbId: toId(h.media_id), title: h.title ?? h.media_id, year: null,
+      season: h.season_no ?? undefined, episode: h.episode_no ?? undefined,
+      watchedAt: h.watched_at ?? null, precision: h.watched_at ? (h.precision ?? 'exact') : 'unknown',
+      rating: null, watched: true, watchlist: false, rewatch: (h.rewatch_no ?? 0) > 0,
+    });
+  }
+  return { source: 'filmserien', items, warnings: data ? [] : ['Export-Datei nicht lesbar.'] };
+}
+
 export function parseFiles(files: Record<string, string>): ParseResult {
   const src = detectSource(files);
   if (src === 'letterboxd') return parseLetterboxd(files);
   if (src === 'imdb') return parseImdb(files);
   if (src === 'tvtime') return parseTvTime(files);
-  return { source: 'letterboxd', items: [], warnings: ['Format nicht erkannt. Unterstützt: Letterboxd, IMDb, TV Time.'] };
+  if (src === 'trakt') return parseTrakt(files);
+  if (src === 'filmserien') return parseOwnExport(files);
+  return { source: 'letterboxd', items: [], warnings: ['Format nicht erkannt. Unterstützt: TV Time, Trakt, Letterboxd, IMDb und der Export dieser App.'] };
 }
 
 // ------------------------------------ Zuordnung ------------------------------------
@@ -224,7 +347,7 @@ const norm = (s: string) =>
 export function groupItems(items: ImportItem[]): MatchGroup[] {
   const groups = new Map<string, MatchGroup>();
   for (const it of items) {
-    const key = it.imdbId ? `imdb:${it.imdbId}` : it.tvdbId ? `tvdb:${it.tvdbId}` : `${it.kind ?? '?'}:${norm(it.title)}:${it.year ?? ''}`;
+    const key = it.tmdbId && it.kind ? `${it.kind}:${it.tmdbId}` : it.imdbId ? `imdb:${it.imdbId}` : it.tvdbId ? `tvdb:${it.tvdbId}` : `${it.kind ?? '?'}:${norm(it.title)}:${it.year ?? ''}`;
     const g = groups.get(key) ?? { key, title: it.title, year: it.year, kind: it.kind, items: [], candidates: [], chosen: null, confidence: 0 };
     g.items.push(it);
     groups.set(key, g);
@@ -237,6 +360,11 @@ const candOf = (kind: 'movie' | 'tv', r: any): MatchCandidate => ({ mediaId: `${
 
 export async function matchGroup(fetch: TmdbFetch, g: MatchGroup): Promise<MatchGroup> {
   const first = g.items[0];
+  const direct = g.items.find((i) => i.tmdbId && i.kind);
+  if (direct) {
+    const mediaId = `${direct.kind}:${direct.tmdbId}`;
+    return { ...g, candidates: [{ mediaId, title: g.title, year: g.year, posterPath: null }], chosen: mediaId, confidence: 1 };
+  }
   try {
     if (first.imdbId || first.tvdbId) {
       const id = first.imdbId ?? String(first.tvdbId);
@@ -345,6 +473,16 @@ export async function applyImport(ctx: Ctx, fetch: TmdbFetch, groups: MatchGroup
             'UPDATE library_entry SET last_watched_at = ? WHERE media_id = ? AND deleted_at IS NULL AND (last_watched_at IS NULL OR last_watched_at < ?)',
             [it.watchedAt, mediaId, it.watchedAt],
           );
+        }
+      }
+      const extra = g.items.find((i) => i.favorite || i.notes || i.manualStatus);
+      if (extra) {
+        await tx.execute(
+          `UPDATE library_entry SET is_favorite = MAX(is_favorite, ?), notes = COALESCE(notes, ?) WHERE media_id = ? AND deleted_at IS NULL`,
+          [extra.favorite ? 1 : 0, extra.notes ?? null, mediaId],
+        );
+        if (extra.manualStatus) {
+          await tx.execute('UPDATE library_entry SET status = ?, status_manual = 1 WHERE media_id = ? AND deleted_at IS NULL', [extra.manualStatus, mediaId]);
         }
       }
       await recomputeStatus(ctx, tx, mediaId);
